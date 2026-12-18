@@ -133,6 +133,18 @@ from help, and print a warning to stderr. Use `--no-wait` in scripts. Workspace 
 selected separately with `workspace create --background`; this release does not repurpose
 `run --background`.
 
+## Importing sessions
+
+Use `paseo import` to bring a session you started outside Paseo into Paseo as an agent:
+
+```bash
+paseo import --provider claude --cwd ~/code/app <session-id>
+paseo import --provider claude --cwd ~/code/app --new-workspace <session-id>
+paseo import --provider claude --workspace <workspace-id> <session-id>
+```
+
+By default the agent joins the oldest workspace open for `--cwd` (the current directory when omitted), and Paseo creates one if none is open. Use `--new-workspace` to give the session its own workspace, or `--workspace <id>` to add it to a specific existing one. With `--workspace`, `--cwd` defaults to that workspace's directory and must match it. The two flags cannot be combined.
+
 ## Projects
 
 Register the current directory as a project, then list the projects known to the daemon:

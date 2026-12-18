@@ -125,6 +125,18 @@ paseo run --output-schema '{"type":"object","properties":{"summary":{"type":"str
 
 旧的 `run --background` 和 `-d` 别名仍然表示 `--no-wait`。它们已被弃用，不会出现在帮助中，并会向 stderr 输出警告。请在脚本中使用 `--no-wait`。工作区的可见性通过 `workspace create --background` 单独选择；本版本不会改变 `run --background` 的含义。
 
+## 导入会话 {#importing-sessions}
+
+使用 `paseo import` 把在 Paseo 之外启动的会话作为 Agent 导入 Paseo：
+
+```bash
+paseo import --provider claude --cwd ~/code/app <session-id>
+paseo import --provider claude --cwd ~/code/app --new-workspace <session-id>
+paseo import --provider claude --workspace <workspace-id> <session-id>
+```
+
+默认情况下，Agent 会加入 `--cwd`（省略时为当前目录）下最早打开的工作区；如果没有打开的工作区，Paseo 会创建一个。使用 `--new-workspace` 让该会话拥有独立的工作区，或使用 `--workspace <id>` 把它加入指定的已有工作区。使用 `--workspace` 时，`--cwd` 默认为该工作区的目录，且必须与之一致。这两个参数不能同时使用。
+
 ## 项目 {#projects}
 
 把当前目录注册为项目，然后列出 daemon 知道的项目：

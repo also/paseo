@@ -2,7 +2,12 @@ import type { Command } from "commander";
 import { connectToDaemon } from "../../utils/client.js";
 import { collectMultiple } from "../../utils/command-options.js";
 import type { CommandError, CommandOptions, SingleResult } from "../../output/index.js";
-import { agentRunSchema, type AgentRunResult } from "./run.js";
+import {
+  agentRunSchema,
+  resolveExistingRunWorkspace,
+  type AgentRunResult,
+  type RunWorkspaceLookupClient,
+} from "./run.js";
 import type { AgentSnapshotPayload } from "@getpaseo/protocol/messages";
 
 export function addImportOptions(cmd: Command): Command {
@@ -10,7 +15,18 @@ export function addImportOptions(cmd: Command): Command {
     .description("Import an existing provider session as a Paseo agent")
     .argument("<id>", "Provider session/thread ID to import")
     .requiredOption("--provider <provider>", "Agent provider id")
-    .option("--cwd <path>", "Working directory for providers that require it")
+    .option(
+      "--cwd <path>",
+      "Working directory for providers that require it (default: current, or the --workspace directory)",
+    )
+    .option(
+      "--workspace <id>",
+      "Import into an existing workspace (default: the oldest workspace open for --cwd)",
+    )
+    .option(
+      "--new-workspace",
+      "Import into a new workspace for --cwd instead of the workspace already open there",
+    )
     .option(
       "--label <key=value>",
       "Add label(s) to the agent (can be used multiple times)",
@@ -23,6 +39,8 @@ export interface AgentImportOptions extends CommandOptions {
   provider?: string;
   cwd?: string;
   label?: string[];
+  workspace?: string;
+  newWorkspace?: boolean;
   host?: string;
 }
 
@@ -94,6 +112,46 @@ export function resolveImportCwd(explicitCwd: string | undefined, defaultCwd: st
   return cwd;
 }
 
+interface ImportPlacement {
+  workspaceId?: string;
+  newWorkspace?: true;
+}
+
+export function resolveImportPlacement(options: AgentImportOptions): ImportPlacement {
+  const workspaceId = options.workspace?.trim();
+  if (options.workspace !== undefined && !workspaceId) {
+    throw {
+      code: "INVALID_OPTIONS",
+      message: "--workspace cannot be empty",
+      details: "Provide a workspace ID or omit --workspace",
+    } satisfies CommandError;
+  }
+  if (workspaceId && options.newWorkspace) {
+    throw {
+      code: "INVALID_OPTIONS",
+      message: "--new-workspace and --workspace cannot be combined",
+      details: "Select an existing workspace or explicitly create a new one",
+    } satisfies CommandError;
+  }
+  if (workspaceId) return { workspaceId };
+  if (options.newWorkspace) return { newWorkspace: true };
+  return {};
+}
+
+// The daemon requires the import cwd to match a requested workspace, so an
+// import into an existing workspace defaults to that workspace's directory.
+async function resolveImportTargetCwd(
+  client: RunWorkspaceLookupClient,
+  explicitCwd: string | undefined,
+  placement: ImportPlacement,
+): Promise<string> {
+  if (explicitCwd) return explicitCwd;
+  if (placement.workspaceId) {
+    return (await resolveExistingRunWorkspace(client, placement.workspaceId)).cwd;
+  }
+  return process.cwd();
+}
+
 export async function runImportCommand(
   sessionIdArg: string,
   options: AgentImportOptions,
@@ -109,16 +167,20 @@ export async function runImportCommand(
   }
 
   const provider = parseImportProvider(options.provider);
-  const cwd = resolveImportCwd(options.cwd, process.cwd());
+  const placement = resolveImportPlacement(options);
+  const explicitCwd =
+    options.cwd === undefined ? undefined : resolveImportCwd(options.cwd, process.cwd());
 
   const labels = parseImportLabels(options.label);
   const client = await connectToDaemon({ target: options.daemonTarget });
 
   try {
+    const cwd = await resolveImportTargetCwd(client, explicitCwd, placement);
     const agent = await client.importAgent({
       provider,
       sessionId,
       cwd,
+      ...placement,
       ...(Object.keys(labels).length > 0 ? { labels } : {}),
     });
 
